@@ -76,8 +76,9 @@ MSA · Micro Frontends · AI Agent Orchestration을 관통하는 아키텍처를
 | **API Gateway** | Spring Cloud Gateway (WebFlux/Netty) | 논블로킹 I/O 기반 리버스 프록시, JWT 직접 검증 아키텍처 |
 | **인증** | Keycloak + JWT 토큰 직접 검증 | Gateway 레벨 SSO, 백엔드 서비스 무상태(Stateless) 유지 |
 | **파트너(외부 판매자) 포털** | 별도 realm + 토큰 `seller_id` 로 데이터 범위 강제, 규칙 검증 → 사람 심사 순 | 외부인에게 쓰기를 열면서 직원 백오피스와 인증 경계를 분리. 파트너 상품은 항상 미공개로 생성되고 고시·판매 정책·금지어 자동 검사를 통과한 것만 직원 심사로 올라감 |
-| **주문 정합성** | 재고 차감 멱등성 + 보상 복원 미결 기록·재시도 스케줄러 | 분산 트랜잭션 없이 서비스 간 정합성 확보. 실패한 재고 복원을 잃지 않고 성공할 때까지 재시도 |
+| **주문 정합성** | 주문 생성 `Idempotency-Key` + 재고 차감 멱등성 + 보상 복원 미결 기록·재시도 스케줄러 | 분산 트랜잭션 없이 서비스 간 정합성 확보. 게이트웨이 타임아웃 뒤 재시도해도 주문은 1건, 실패한 재고 복원은 잃지 않고 성공할 때까지 재시도 |
 | **회원 등급** | 주문 금액에 등급 할인 적용 + 주문 시점 등급 스냅샷 | 등급 정책이 나중에 바뀌어도 이미 체결된 주문의 금액 근거가 남도록. 정책 관리(직원) → 할인 적용(주문) → 표시(고객) 를 서비스별로 분리 |
+| **주문 이후(클레임)** | 상품별 취소·반품·교환 + 환불 금액 규칙을 한 클래스에 고정, 배송비 계산은 상품 서비스 한 곳 | 부분 반품을 여러 번 나눠도 등급 할인·배송비 환불 합이 원금과 정확히 맞도록. 장바구니 표시와 실제 청구가 같은 식을 써서 금액이 갈라지지 않게 |
 | **데이터 계층** | PostgreSQL + MySQL + Redis (서비스별 DB 분리) | Polyglot Persistence — 도메인 특성에 맞는 스토리지 선택 |
 | **오브젝트 스토리지** | MinIO (S3 호환) | 이미지/에셋의 자체 호스팅, imgproxy 연동 실시간 리사이징 |
 
@@ -132,6 +133,7 @@ MSA · Micro Frontends · AI Agent Orchestration을 관통하는 아키텍처를
    대조하여 문서-실제 간 괴리를 검출
 5. **Public Path Regression Test** — 인증 화이트리스트를 회귀 테스트로 고정. 경로 누락이 프로덕션이
    아니라 빌드 단계에서 실패하도록
+6. **Production E2E Smoke** — Playwright 로 운영 사이트의 주요 화면 smoke 와 장바구니 흐름을 매일 실행
 
 **Domain Sub-agents**
 
@@ -194,7 +196,8 @@ MSA · Micro Frontends · AI Agent Orchestration을 관통하는 아키텍처를
 - **Attack Surface Minimization** — WAN 노출 포트를 HTTP/HTTPS/SSH/SMTP로 한정하고 SSH는 공개키 인증만 허용
 - **Mail Authentication** — SPF · DKIM 서명 · DMARC 보고 적용. 클러스터 내부 발신자도 예외 없이 587 + SASL 인증을 거치며 무인증 릴레이를 두지 않음
 - **Dynamic IP Resilience** — DDNS 기반 도메인 운영으로 가정용 네트워크 환경에서도 안정적 서비스 제공
-- **Supply Chain Security** — Dependabot 의존성 자동 업데이트 + Trivy 컨테이너 이미지 취약점 스캔 + gitleaks 시크릿 유출 스캔을 서비스 레포지토리 전체에 적용
+- **Supply Chain Security** — Dependabot 의존성 자동 업데이트 + Trivy 컨테이너 이미지 취약점 스캔 + gitleaks 시크릿 유출 스캔을 서비스 레포지토리 전체에 적용. Trivy 는 배포 게이트로 동작해, 수정본이 나온 CRITICAL 취약점이 있으면 프로덕션 배포가 멈춤
+- **Backup & Restore** — Velero PVC 일일 백업에 더해 PostgreSQL 을 매일 논리 덤프(14일 보관)하고, 빈 DB 에 실제로 복원하는 리허설로 검증. 서버 밖 사본은 암호화 동기화 파이프라인까지 구축했고 외부 저장소 연결을 남겨 둠
 
 ---
 
