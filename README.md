@@ -79,6 +79,8 @@ MSA · Micro Frontends · AI Agent Orchestration을 관통하는 아키텍처를
 | **주문 정합성** | 주문 생성 `Idempotency-Key` + 재고 차감 멱등성 + 보상 복원 미결 기록·재시도 스케줄러 | 분산 트랜잭션 없이 서비스 간 정합성 확보. 게이트웨이 타임아웃 뒤 재시도해도 주문은 1건, 실패한 재고 복원은 잃지 않고 성공할 때까지 재시도 |
 | **회원 등급** | 주문 금액에 등급 할인 적용 + 주문 시점 등급 스냅샷 | 등급 정책이 나중에 바뀌어도 이미 체결된 주문의 금액 근거가 남도록. 정책 관리(직원) → 할인 적용(주문) → 표시(고객) 를 서비스별로 분리 |
 | **주문 이후(클레임)** | 상품별 취소·반품·교환 + 환불 금액 규칙을 한 클래스에 고정, 배송비 계산은 상품 서비스 한 곳 | 부분 반품을 여러 번 나눠도 등급 할인·배송비 환불 합이 원금과 정확히 맞도록. 장바구니 표시와 실제 청구가 같은 식을 써서 금액이 갈라지지 않게 |
+| **감사 기록** | 관리자·파트너 행위와 개인정보 조회를 서비스별 `admin_audit_logs` 에 기록(보존 2년), 기록은 별도 트랜잭션(REQUIRES_NEW) | 누가 언제 무엇을 바꾸고 열람했는지 남기되, 조회 전용 경로나 본 작업이 롤백돼도 기록은 남도록 |
+| **검색엔진 노출** | 상품 상세·목록 서버 렌더 + 대표 호스트(`www`) 301 통합 + JSON-LD(사이트·FAQ·상품)·sitemap, 비공개 호스트는 게이트웨이에서 `noindex` | 클라이언트 렌더만으로는 검색엔진·공유 미리보기가 상품을 못 읽음. 같은 페이지가 두 주소로 색인되지 않게 하고, 관리·파트너 화면은 색인 대상에서 뺌 |
 | **데이터 계층** | PostgreSQL + MySQL + Redis (서비스별 DB 분리) | Polyglot Persistence — 도메인 특성에 맞는 스토리지 선택 |
 | **오브젝트 스토리지** | MinIO (S3 호환) | 이미지/에셋의 자체 호스팅, imgproxy 연동 실시간 리사이징 |
 
@@ -187,7 +189,7 @@ MSA · Micro Frontends · AI Agent Orchestration을 관통하는 아키텍처를
 ```
 
 > **서비스 메시는 의도적으로 도입하지 않았습니다.** 이 규모에서 Istio는 운영 비용 대비 이득이
-> 없다고 판단해, east-west 제어는 쇼핑몰 네임스페이스의 `default-deny-ingress` NetworkPolicy와
+> 없다고 판단해, east-west 제어는 쇼핑몰·개인 서비스·Keycloak·MinIO·메일 5개 네임스페이스의 NetworkPolicy와
 > 서비스별 allow 규칙으로, north-south 제어는 게이트웨이 단일 진입점으로 처리합니다.
 > 분산 트레이싱은 메시 없이 OpenTelemetry 자동 계측으로 확보했습니다.
 
@@ -195,9 +197,10 @@ MSA · Micro Frontends · AI Agent Orchestration을 관통하는 아키텍처를
 
 - **Attack Surface Minimization** — WAN 노출 포트를 HTTP/HTTPS/SSH/SMTP로 한정하고 SSH는 공개키 인증만 허용
 - **Mail Authentication** — SPF · DKIM 서명 · DMARC 보고 적용. 클러스터 내부 발신자도 예외 없이 587 + SASL 인증을 거치며 무인증 릴레이를 두지 않음
+- **Transport Security** — HTTP 요청은 전부 HTTPS 로 301 리다이렉트하고 HSTS(1년)·nosniff·X-Frame-Options·Referrer-Policy 헤더를 적용. CSP 는 report-only 로 위반을 수집하는 단계
 - **Dynamic IP Resilience** — DDNS 기반 도메인 운영으로 가정용 네트워크 환경에서도 안정적 서비스 제공
 - **Supply Chain Security** — Dependabot 의존성 자동 업데이트 + Trivy 컨테이너 이미지 취약점 스캔 + gitleaks 시크릿 유출 스캔을 서비스 레포지토리 전체에 적용. Trivy 는 배포 게이트로 동작해, 수정본이 나온 CRITICAL 취약점이 있으면 프로덕션 배포가 멈춤
-- **Backup & Restore** — Velero PVC 일일 백업에 더해 PostgreSQL 을 매일 논리 덤프(14일 보관)하고, 빈 DB 에 실제로 복원하는 리허설로 검증. 서버 밖 사본은 암호화 동기화 파이프라인까지 구축했고 외부 저장소 연결을 남겨 둠
+- **Backup & Restore** — Velero PVC 일일 백업에 더해 PostgreSQL 을 매일 논리 덤프(14일 보관)하고, 빈 DB 에 실제로 복원하는 리허설로 검증. 쇼핑몰 DB 는 WAL 연속 아카이빙(최대 5분 손실) + 매일 베이스 백업으로 시점 복구(PITR)까지 리허설함. 서버 밖 사본은 암호화 동기화 파이프라인까지 구축했고 외부 저장소 연결을 남겨 둠
 
 ---
 
