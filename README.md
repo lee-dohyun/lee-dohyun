@@ -189,7 +189,7 @@ MSA · Micro Frontends · AI Agent Orchestration을 관통하는 아키텍처를
 ```
 
 > **서비스 메시는 의도적으로 도입하지 않았습니다.** 이 규모에서 Istio는 운영 비용 대비 이득이
-> 없다고 판단해, east-west 제어는 쇼핑몰·개인 서비스·Keycloak·MinIO·메일 5개 네임스페이스의 NetworkPolicy와
+> 없다고 판단해, east-west 제어는 쇼핑몰·인증·스토리지·메일·모니터링 등 11개 네임스페이스의 NetworkPolicy와
 > 서비스별 allow 규칙으로, north-south 제어는 게이트웨이 단일 진입점으로 처리합니다.
 > 분산 트레이싱은 메시 없이 OpenTelemetry 자동 계측으로 확보했습니다.
 
@@ -197,7 +197,7 @@ MSA · Micro Frontends · AI Agent Orchestration을 관통하는 아키텍처를
 
 - **Attack Surface Minimization** — WAN 노출 포트를 HTTP/HTTPS/SSH/SMTP로 한정하고 SSH는 공개키 인증만 허용
 - **Mail Authentication** — SPF · DKIM 서명 · DMARC 보고 적용. 클러스터 내부 발신자도 예외 없이 587 + SASL 인증을 거치며 무인증 릴레이를 두지 않음
-- **Transport Security** — HTTP 요청은 전부 HTTPS 로 301 리다이렉트하고 HSTS(1년)·nosniff·X-Frame-Options·Referrer-Policy 헤더를 적용. CSP 는 report-only 로 위반을 수집하는 단계
+- **Transport Security** — HTTP 요청은 전부 HTTPS 로 301 리다이렉트하고 HSTS(1년)·nosniff·X-Frame-Options·Referrer-Policy 헤더를 적용. CSP 는 위반 수집 기간을 거쳐 2026-12-18 부터 강제 적용
 - **Dynamic IP Resilience** — DDNS 기반 도메인 운영으로 가정용 네트워크 환경에서도 안정적 서비스 제공
 - **Supply Chain Security** — Dependabot 의존성 자동 업데이트 + Trivy 컨테이너 이미지 취약점 스캔 + gitleaks 시크릿 유출 스캔을 서비스 레포지토리 전체에 적용. Trivy 는 배포 게이트로 동작해, 수정본이 나온 CRITICAL 취약점이 있으면 프로덕션 배포가 멈춤
 - **Backup & Restore** — Velero PVC 일일 백업에 더해 PostgreSQL 을 매일 논리 덤프(14일 보관)하고, 빈 DB 에 실제로 복원하는 리허설로 검증. 쇼핑몰 DB 는 WAL 연속 아카이빙(최대 5분 손실) + 매일 베이스 백업으로 시점 복구(PITR)까지 리허설함. 서버 밖 사본은 암호화 동기화 파이프라인까지 구축했고 외부 저장소 연결을 남겨 둠
